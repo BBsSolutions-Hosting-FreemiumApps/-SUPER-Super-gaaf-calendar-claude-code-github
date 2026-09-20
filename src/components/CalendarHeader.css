@@ -325,8 +325,10 @@
 
   /* Zonder zoekopdracht mag de (lege) live-regio geen eigen rij opeisen. Hij
      blijft wel in de DOM en in de renderboom: een regio die pas verschijnt op
-     het moment dat de tekst er in komt, wordt niet betrouwbaar voorgelezen. */
-  .calendar-header__count:empty {
+     het moment dat de tekst er in komt, wordt niet betrouwbaar voorgelezen.
+     Een :empty-selector kan niet: de regio bevat altijd twee (soms lege)
+     spans — de zichtbare tekst en de vertraagde aankondiging. */
+  .calendar-header__count--empty {
     flex-basis: 0;
     min-width: 0;
   }

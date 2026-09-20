@@ -70,6 +70,9 @@ const DESCRIPTION_MIN_HEIGHT = 80
 const DESCRIPTION_MAX_HEIGHT = 224
 const UNTITLED = '(naamloos)'
 
+/** Stilte (ms) voordat de herhalingssamenvatting wordt aangekondigd. */
+const SUMMARY_ANNOUNCE_DELAY_MS = 500
+
 const TITLE_REQUIRED = 'Geef het evenement een titel'
 const END_BEFORE_START = 'Het einde ligt vóór de start'
 const START_INVALID = 'Vul een geldige startdatum en -tijd in'
@@ -498,6 +501,13 @@ export function EventDialog({
   const [form, setForm] = useState<FormState>(() => createForm(event, initialDate, categories))
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS)
   const [deleteMode, setDeleteMode] = useState<DeleteMode>('none')
+  /**
+   * De samenvatting verandert bij elke toetsaanslag in het intervalveld
+   * ("Elke 1 week", "Elke 12 weken", "Elke 123 weken"). Zonder vertraging zou
+   * een schermlezer die reeks allemaal achter elkaar voorlezen; de zichtbare
+   * tekst blijft wél direct meelopen.
+   */
+  const [announcedSummary, setAnnouncedSummary] = useState('')
 
   const titleRef = useRef<HTMLInputElement | null>(null)
   const startDateRef = useRef<HTMLInputElement | null>(null)
@@ -585,6 +595,17 @@ export function EventDialog({
   const intervalValue = parsePositiveInt(form.interval, MAX_INTERVAL) ?? 1
   const summary = describeRecurrence(previewRecurrence(form))
   const eventTitle = event?.title.trim() === '' || event === undefined ? UNTITLED : event.title
+
+  useEffect(() => {
+    if (!open) {
+      setAnnouncedSummary('')
+      return undefined
+    }
+    const timer = window.setTimeout(() => setAnnouncedSummary(summary), SUMMARY_ANNOUNCE_DELAY_MS)
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [open, summary])
 
   /* ------------------------------------------------------------------ Helpers */
 
@@ -821,10 +842,32 @@ export function EventDialog({
     save()
   }
 
-  /** Ctrl/Cmd+Enter slaat op vanuit elk veld, ook vanuit de omschrijving. */
+  /**
+   * Ctrl/Cmd+Enter slaat op vanuit elk veld, ook vanuit de omschrijving.
+   * Enter in een gewoon invoerveld doet hetzelfde: de opslaanknop staat in de
+   * voettekst van de Modal en hoort via `form=` bij dit formulier, maar niet
+   * elke omgeving leidt impliciete verzending daar doorheen. Door hier zelf af
+   * te handelen (met preventDefault) gebeurt het precies één keer.
+   */
   function handleKeyDown(keyEvent: ReactKeyboardEvent<HTMLFormElement>): void {
     if (keyEvent.key !== 'Enter') return
-    if (!keyEvent.ctrlKey && !keyEvent.metaKey) return
+
+    if (keyEvent.ctrlKey || keyEvent.metaKey) {
+      keyEvent.preventDefault()
+      save()
+      return
+    }
+
+    const target = keyEvent.target
+    if (!(target instanceof HTMLInputElement)) return
+    if (
+      target.type === 'radio' ||
+      target.type === 'checkbox' ||
+      target.type === 'button' ||
+      target.type === 'submit'
+    ) {
+      return
+    }
     keyEvent.preventDefault()
     save()
   }
@@ -1247,9 +1290,12 @@ export function EventDialog({
               </>
             )}
 
-            <p className="event-dialog__summary" aria-live="polite">
+            <p className="event-dialog__summary">
               <RepeatIcon />
-              <span>{summary}</span>
+              <span aria-hidden="true">{summary}</span>
+              <span className="sr-only" aria-live="polite" aria-atomic="true">
+                {announcedSummary}
+              </span>
             </p>
           </fieldset>
         </form>

@@ -202,12 +202,27 @@ function applyAction(state: CalendarState, action: Action): CalendarState {
       // de bestaande lijst aan.
       const categories =
         action.state.categories.length > 0 ? [...action.state.categories] : [...state.categories]
-      return { events: [...action.state.events], categories }
+      const events = [...action.state.events]
+
+      // Levert de import exact dezelfde staat op (bv. een .ics-bestand zonder
+      // bruikbare VEVENTs), dan hoort er niets op de undo-stapel te komen:
+      // `reducer` herkent een no-op aan het ongewijzigde object.
+      if (sameEntries(events, state.events) && sameEntries(categories, state.categories)) {
+        return state
+      }
+
+      return { events, categories }
     }
 
     default:
       return state
   }
+}
+
+/** Zijn beide lijsten even lang en element voor element referentiegelijk? */
+function sameEntries<T>(next: readonly T[], previous: readonly T[]): boolean {
+  if (next.length !== previous.length) return false
+  return next.every((entry, index) => entry === previous[index])
 }
 
 /** Voegt een staat toe aan de historie en knipt de stapel op `UNDO_LIMIT`. */

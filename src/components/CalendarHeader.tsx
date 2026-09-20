@@ -21,11 +21,26 @@
  * props in het bouwcontract voorzien er niet in, dus App rendert die zelf.
  */
 
-import { useCallback, useId, useRef } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ChangeEvent, KeyboardEvent } from 'react'
 import { formatRangeHeading } from '../lib/date'
 import type { CalendarView, ThemeMode } from '../types'
 import './CalendarHeader.css'
+
+/** Id van het paneel waarin App de actieve weergave rendert. */
+export const VIEW_PANEL_ID = 'app-weergave'
+
+/**
+ * Stabiele, deterministische id van de tabknop van een weergave. App gebruikt
+ * dezelfde helper om het tabpaneel met `aria-labelledby` aan de actieve tab te
+ * koppelen; `useId` zou per component een andere waarde opleveren.
+ */
+export function viewTabId(view: CalendarView): string {
+  return `app-weergave-tab-${view}`
+}
+
+/** Stilte (ms) na de laatste toetsaanslag voordat de teller wordt aangekondigd. */
+const COUNT_ANNOUNCE_DELAY_MS = 500
 
 export interface CalendarHeaderProps {
   view: CalendarView
@@ -271,6 +286,26 @@ export function CalendarHeader({
   const periodNoun = PERIOD_NOUN[view]
   const heading = formatRangeHeading(view, anchor)
   const hasQuery = query.trim().length > 0
+
+  /**
+   * Het aantal treffers verandert bij élke toetsaanslag. Zonder vertraging zet
+   * een schermlezer twaalf aankondigingen achter elkaar in de wachtrij en
+   * overstemt die de tekst die de gebruiker zelf intypt. Pas na een halve
+   * seconde stilte komt de tekst in de live-regio te staan.
+   */
+  const countMessage = hasQuery ? formatEventCount(eventCount) : ''
+  const [announcedCount, setAnnouncedCount] = useState('')
+
+  useEffect(() => {
+    if (countMessage === '') {
+      setAnnouncedCount('')
+      return undefined
+    }
+    const timer = window.setTimeout(() => setAnnouncedCount(countMessage), COUNT_ANNOUNCE_DELAY_MS)
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [countMessage])
   const nextTheme = NEXT_THEME[themeMode]
   const themeLabel = `Thema: ${THEME_LABEL[themeMode]}. Wissel naar ${THEME_LABEL[nextTheme]}`
 
@@ -373,8 +408,15 @@ export function CalendarHeader({
         </div>
 
         <div className="calendar-header__tools">
-          <p className="calendar-header__count" aria-live="polite" aria-atomic="true">
-            {hasQuery ? formatEventCount(eventCount) : ''}
+          <p
+            className={`calendar-header__count${
+              countMessage === '' ? ' calendar-header__count--empty' : ''
+            }`}
+          >
+            <span aria-hidden="true">{countMessage}</span>
+            <span className="sr-only" aria-live="polite" aria-atomic="true">
+              {announcedCount}
+            </span>
           </p>
 
           <div className="calendar-header__search">
@@ -419,10 +461,12 @@ export function CalendarHeader({
                   ref={(node) => {
                     tabRefs.current[index] = node
                   }}
+                  id={viewTabId(tab.view)}
                   type="button"
                   role="tab"
                   className="btn btn-ghost calendar-header__view-tab"
                   aria-selected={selected}
+                  aria-controls={VIEW_PANEL_ID}
                   tabIndex={selected ? 0 : -1}
                   aria-label={tab.description}
                   title={tab.description}

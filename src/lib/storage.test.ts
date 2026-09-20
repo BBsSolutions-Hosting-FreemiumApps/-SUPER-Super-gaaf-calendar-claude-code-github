@@ -527,14 +527,34 @@ describe('loadState — demostaat', () => {
     expect(state.events.length).toBeGreaterThanOrEqual(8)
   })
 
-  it('plaatst de voorbeelden rond de huidige datum', () => {
-    const now = Date.now()
+  it('plaatst de voorbeelden rond de geprikte dag en is deterministisch', () => {
+    // Als enige test in de suite leunde deze op de systeemklok. Met een geprikte
+    // klok legt hij vast wat er werkelijk toe doet: de demostaat ligt rond de
+    // gegeven dag, spreidt zich over meerdere dagen en is reproduceerbaar.
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 8, 20, 12, 0, 0))
+    try {
+      const events = loadState().events
+      expect(events.length).toBeGreaterThanOrEqual(8)
 
-    for (const event of loadState().events) {
-      const offsetDays = (ms(event.start) - now) / DAY_MS
-      expect(offsetDays).toBeGreaterThan(-8)
-      expect(offsetDays).toBeLessThan(40)
-      expect(ms(event.end)).toBeGreaterThanOrEqual(ms(event.start))
+      const now = Date.now()
+      const offsets = events.map((event) => Math.round((ms(event.start) - now) / DAY_MS))
+
+      // Rond vandaag: iets in het verleden, het meeste in de komende weken.
+      expect(Math.min(...offsets)).toBeGreaterThan(-8)
+      expect(Math.max(...offsets)).toBeLessThan(40)
+      // Niet alle voorbeelden op één hoop: de demo moet de weergaven vullen.
+      expect(new Set(offsets).size).toBeGreaterThanOrEqual(4)
+
+      for (const event of events) {
+        expect(ms(event.end)).toBeGreaterThanOrEqual(ms(event.start))
+      }
+
+      // Twee keer laden bij dezelfde klok levert dezelfde data op.
+      const opnieuw = loadState().events
+      expect(opnieuw.map((event) => event.start)).toEqual(events.map((event) => event.start))
+    } finally {
+      vi.useRealTimers()
     }
   })
 

@@ -47,7 +47,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
   { id: CATEGORY_IDS.persoonlijk, name: 'Persoonlijk', color: '#10b981' },
   { id: CATEGORY_IDS.verjaardag, name: 'Verjaardag', color: '#ec4899' },
   { id: CATEGORY_IDS.feest, name: 'Feest', color: '#f59e0b' },
-  { id: CATEGORY_IDS.vakantie, name: 'Vakantie', color: '#8b5cf6' },
+  { id: CATEGORY_IDS.vakantie, name: 'Vakantie', color: '#7c3aed' },
 ]
 
 /** Reservekleuren voor categorieën die met een onbruikbare kleur binnenkomen. */
@@ -56,7 +56,7 @@ const FALLBACK_COLORS: readonly string[] = [
   '#10b981',
   '#ec4899',
   '#f59e0b',
-  '#8b5cf6',
+  '#7c3aed',
   '#ef4444',
   '#06b6d4',
   '#84cc16',

@@ -432,16 +432,18 @@ describe('monthGridDays', () => {
     }
   })
 
-  it('levert aaneengesloten dagen om 00:00', () => {
+  it('levert 42 aaneengesloten dagen om 00:00', () => {
     const grid = monthGridDays(d('2026-03-10'))
-    for (let i = 0; i < grid.length; i += 1) {
-      const day = grid[i]
-      expect(day).toBeDefined()
-      if (!day) continue
-      expect(toTimeString(day)).toBe('00:00')
-      const previous = grid[i - 1]
-      if (previous) expect(differenceInCalendarDays(day, previous)).toBe(1)
-    }
+
+    // Eerst de lengte vastleggen: anders zou een lege array de vergelijkingen
+    // hieronder over nul elementen laten gaan en de test zonder één echte
+    // controle laten slagen.
+    expect(grid).toHaveLength(42)
+    expect(grid.map((day) => toTimeString(day))).toEqual(Array<string>(42).fill('00:00'))
+
+    const first = grid[0] as Date
+    const offsets = grid.map((day) => differenceInCalendarDays(day, first))
+    expect(offsets).toEqual(Array.from({ length: 42 }, (_unused, index) => index))
   })
 })
 

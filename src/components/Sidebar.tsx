@@ -100,7 +100,7 @@ const NEW_CATEGORY_COLORS: readonly string[] = [
   '#10b981',
   '#f59e0b',
   '#ec4899',
-  '#8b5cf6',
+  '#7c3aed',
   '#ef4444',
   '#0ea5e9',
   '#84cc16',
@@ -788,7 +788,11 @@ export function Sidebar({
           >
             <IconChevronLeft />
           </button>
-          <h3 className="sidebar__mini-caption" id={captionId} aria-live="polite">
+          {/* Bewust geen aria-live: dit bijschrift is al de aria-labelledby van
+              het mini-raster en de gefocuste dagknop noemt de volledige datum,
+              dus een extra aankondiging zou de maand dubbel voorlezen en de
+              polite-wachtrij vullen. */}
+          <h3 className="sidebar__mini-caption" id={captionId}>
             {formatMonthYear(miniMonth)}
           </h3>
           <button
@@ -1106,7 +1110,7 @@ export function Sidebar({
           <p className="sidebar__empty">Geen aankomende evenementen</p>
         ) : (
           <ul className="sidebar__upcoming">
-            {visibleUpcoming.map((occurrence, index) => {
+            {visibleUpcoming.map((occurrence) => {
               const category = categoryById.get(occurrence.event.categoryId)
               const time = formatTimeRange(occurrence.start, occurrence.end, occurrence.allDay)
               const labelParts = [
@@ -1118,7 +1122,10 @@ export function Sidebar({
               if (occurrence.isRecurring) labelParts.push('herhalend')
 
               return (
-                <li key={`${occurrence.key}::${index}`}>
+                // `occurrence.key` is per contract al uniek per verschijning;
+                // de lijstindex erin mengen zou bij elke minuuttik een nieuwe
+                // key geven en de focus uit de knop laten vallen.
+                <li key={occurrence.key}>
                   <button
                     type="button"
                     className="sidebar__upcoming-item"

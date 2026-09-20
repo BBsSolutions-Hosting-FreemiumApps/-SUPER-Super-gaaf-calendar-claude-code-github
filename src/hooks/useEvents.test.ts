@@ -326,6 +326,36 @@ describe('useEvents — replaceAll en undo', () => {
     expect(result.current.categories).toEqual([WERK])
   })
 
+  it('zet een import die niets verandert niet op de undo-stapel', () => {
+    const { result } = render()
+
+    act(() => {
+      result.current.addEvent(draft({ title: 'Blijft staan' }))
+    })
+
+    // Alles ongedaan maken tot er niets meer op de stapel staat.
+    while (result.current.canUndo) {
+      act(() => {
+        result.current.undo()
+      })
+    }
+    expect(result.current.canUndo).toBe(false)
+
+    const before = result.current.events
+
+    // Precies wat App doet bij een .ics-bestand zonder bruikbare VEVENTs:
+    // een nieuwe array met exact dezelfde elementen.
+    act(() => {
+      result.current.replaceAll({
+        events: [...result.current.events],
+        categories: [...result.current.categories],
+      })
+    })
+
+    expect(result.current.events).toBe(before)
+    expect(result.current.canUndo).toBe(false)
+  })
+
   it('draait meerdere mutaties stap voor stap terug', () => {
     const { result } = render()
 

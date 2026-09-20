@@ -46,6 +46,33 @@ export interface DayColumnLayout {
  */
 const MAX_SPAN_DAYS = 366
 
+const MS_PER_DAY = 86_400_000
+
+/**
+ * Duur van een event in lokale kalendervelden: hoeveel kalenderdagen het
+ * overspant en op welke kloktijd het eindigt. Zie `eventDuration()`.
+ */
+interface LocalDuration {
+  /** Aantal hele kalenderdagen tussen de startdag en de einddag. */
+  days: number
+  hours: number
+  minutes: number
+  seconds: number
+  ms: number
+  /** Ruwe duur in milliseconden; alleen gebruikt als zoekmarge. */
+  approximateMs: number
+}
+
+/** Gedeelde duur-nul, ook gebruikt als herkenbare sentinel voor kapotte data. */
+const ZERO_DURATION: LocalDuration = {
+  days: 0,
+  hours: 0,
+  minutes: 0,
+  seconds: 0,
+  ms: 0,
+  approximateMs: 0,
+}
+
 /** Genormaliseerde vorm van `OccurrenceFilter`, klaar voor snelle vergelijking. */
 interface NormalizedFilter {
   /** Al in kleine letters; leeg betekent: niet filteren. */
@@ -87,11 +114,13 @@ export function occurrencesInRange(
 
     const duration = eventDuration(event)
     // Een event dat vóór het venster begint en erin doorloopt moet ook worden
-    // gevonden; daarom zoeken we `duration` verder terug dan `from`.
-    const searchFrom = new Date(fromTime - duration)
+    // gevonden; daarom zoeken we `duration` verder terug dan `from`. De extra
+    // dag marge vangt de 25-uursdag van de herfstovergang af, waarin een
+    // verschijning langer duurt dan de opgeslagen duur in milliseconden.
+    const searchFrom = new Date(fromTime - duration.approximateMs - MS_PER_DAY)
 
     for (const start of expandOccurrences(event, searchFrom, to)) {
-      const end = new Date(start.getTime() + duration)
+      const end = occurrenceEnd(start, duration)
       if (!touchesWindow(start, end, from, to)) continue
       result.push(buildOccurrence(event, start, end))
     }
@@ -173,14 +202,48 @@ function buildOccurrence(event: CalendarEvent, start: Date, end: Date): Occurren
 }
 
 /**
- * Duur van een event in milliseconden, afgeleid van de opgeslagen start en eind.
- * Onleesbare of omgekeerde data levert 0 op.
+ * Duur van een event, uitgedrukt in **lokale kalendervelden** in plaats van in
+ * milliseconden: het aantal hele kalenderdagen tussen de start- en de einddag,
+ * plus de kloktijd waarop het event eindigt.
+ *
+ * Millisecondenrekenkunde zou hier stukgaan op een zomertijdovergang: een
+ * hele-dag-event duurt opgeslagen precies 23u59m, maar op de 23-uursdag van de
+ * sprong vooruit zou `start + 23u59m` ná middernacht uitkomen en het event een
+ * extra kalenderdag laten beslaan; op de 25-uursdag zou het juist een uur te
+ * vroeg eindigen. Door het eind met kalendervelden te bouwen loopt 00:00–23:59
+ * op élke dag van 00:00 tot 23:59.
  */
-function eventDuration(event: CalendarEvent): number {
-  const start = parseLocal(event.start).getTime()
-  const end = parseLocal(event.end).getTime()
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return 0
-  return Math.max(0, end - start)
+function eventDuration(event: CalendarEvent): LocalDuration {
+  const start = parseLocal(event.start)
+  const end = parseLocal(event.end)
+  if (
+    !Number.isFinite(start.getTime()) ||
+    !Number.isFinite(end.getTime()) ||
+    end.getTime() <= start.getTime()
+  ) {
+    return ZERO_DURATION
+  }
+
+  return {
+    days: Math.max(0, differenceInCalendarDays(end, start)),
+    hours: end.getHours(),
+    minutes: end.getMinutes(),
+    seconds: end.getSeconds(),
+    ms: end.getMilliseconds(),
+    approximateMs: end.getTime() - start.getTime(),
+  }
+}
+
+/**
+ * Het eindmoment van één verschijning, gebouwd uit lokale kalendervelden: de
+ * startdag plus `days` kalenderdagen, op de kloktijd waarop het event eindigt.
+ * Een duur van nul levert exact de starttijd op.
+ */
+function occurrenceEnd(start: Date, duration: LocalDuration): Date {
+  if (duration === ZERO_DURATION) return new Date(start.getTime())
+  const end = addDays(startOfDay(start), duration.days)
+  end.setHours(duration.hours, duration.minutes, duration.seconds, duration.ms)
+  return end
 }
 
 /**

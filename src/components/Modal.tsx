@@ -45,6 +45,51 @@ const modalStack: string[] = []
 let scrollLockCount = 0
 let previousBodyOverflow = ''
 
+/** Een achtergrondnode plus de attributen die hij vóór het afschermen had. */
+interface InertedNode {
+  node: HTMLElement
+  hadInert: boolean
+  previousAriaHidden: string | null
+}
+
+/**
+ * Haalt alles naast de eigen overlay uit de toegankelijkheidsboom.
+ *
+ * `aria-modal="true"` alleen is niet genoeg: in browse-/virtuele-cursormodus
+ * (NVDA-pijltjes, VoiceOver-rotor, VoiceOver op iOS) kan de gebruiker met de
+ * virtuele cursor gewoon uit de dialoog wandelen naar de kopbalk en het
+ * maandraster erachter. De focus-trap merkt dat niet, want er wordt niet getabt.
+ * `inert` blokkeert dat wel; `aria-hidden` is de terugval voor browsers zonder
+ * inert-ondersteuning.
+ */
+function hideBackground(own: HTMLElement): InertedNode[] {
+  const hidden: InertedNode[] = []
+  for (const child of Array.from(document.body.children)) {
+    if (!(child instanceof HTMLElement)) continue
+    if (child === own || child.contains(own)) continue
+    // Een andere, al afgeschermde overlay laten we met rust: die herstelt zelf.
+    if (child.hasAttribute('inert') && child.getAttribute('aria-hidden') === 'true') continue
+
+    hidden.push({
+      node: child,
+      hadInert: child.hasAttribute('inert'),
+      previousAriaHidden: child.getAttribute('aria-hidden'),
+    })
+    child.setAttribute('inert', '')
+    child.setAttribute('aria-hidden', 'true')
+  }
+  return hidden
+}
+
+/** Draait `hideBackground` terug, in omgekeerde volgorde. */
+function restoreBackground(hidden: InertedNode[]): void {
+  for (const entry of [...hidden].reverse()) {
+    if (!entry.hadInert) entry.node.removeAttribute('inert')
+    if (entry.previousAriaHidden === null) entry.node.removeAttribute('aria-hidden')
+    else entry.node.setAttribute('aria-hidden', entry.previousAriaHidden)
+  }
+}
+
 function lockBodyScroll(): void {
   scrollLockCount += 1
   if (scrollLockCount === 1) {
@@ -93,6 +138,7 @@ export function Modal({
   const id = useId()
   const titleId = `${id}-titel`
   const panelRef = useRef<HTMLDivElement | null>(null)
+  const overlayRef = useRef<HTMLDivElement | null>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
   /** Begon de muisdruk op de overlay zelf? Voorkomt sluiten na slepen. */
   const pressedOverlayRef = useRef(true)
@@ -102,7 +148,10 @@ export function Modal({
     onCloseRef.current = onClose
   }, [onClose])
 
-  // Registratie in de stapel, scroll-lock en focusherstel.
+  // Registratie in de stapel, scroll-lock, afschermen van de achtergrond en
+  // focusherstel. Bewust één effect: de trigger wordt onthouden vóórdat de
+  // achtergrond `inert` wordt (anders zou de browser de focus al hebben
+  // weggehaald) en de achtergrond komt terug vóórdat de focus erheen gaat.
   useEffect(() => {
     if (!open) return undefined
 
@@ -112,7 +161,12 @@ export function Modal({
     modalStack.push(id)
     lockBodyScroll()
 
+    const overlay = overlayRef.current
+    const hidden = overlay === null ? [] : hideBackground(overlay)
+
     return () => {
+      restoreBackground(hidden)
+
       const index = modalStack.lastIndexOf(id)
       if (index !== -1) modalStack.splice(index, 1)
       unlockBodyScroll()
@@ -211,6 +265,7 @@ export function Modal({
 
   return createPortal(
     <div
+      ref={overlayRef}
       className="modal-overlay"
       onMouseDown={handleOverlayMouseDown}
       onClick={handleOverlayClick}

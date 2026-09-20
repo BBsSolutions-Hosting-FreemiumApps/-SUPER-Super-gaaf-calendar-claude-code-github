@@ -14,6 +14,11 @@
   /* Breedte van de weeknummerkolom; wordt 0 zodra de kolom verdwijnt. */
   --month-week-col: 2.5rem;
 
+  /* Ondergrens van een weekrij: dagnummer + één chip + de "+N meer"-knop. */
+  --month-row-min: 5.25rem;
+
+  position: relative;
+
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -33,11 +38,17 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
+  /* Zakt het venster onder de minimale rijhoogte, dan scrollt het raster in
+     plaats van de onderste weekrijen weg te knippen. */
+  overflow: auto;
 }
 
 /* =========================================================== Weekdagkop == */
 
 .month-view__head {
+  position: sticky;
+  z-index: 4;
+  inset-block-start: 0;
   flex: none;
 }
 
@@ -97,10 +108,19 @@
 
 .month-view__body {
   display: grid;
-  grid-template-rows: repeat(6, minmax(0, 1fr));
-  flex: 1 1 auto;
+  /* Een rij zakt nooit onder --month-row-min: anders zou de overloopklep
+     ("+N meer") mee worden weggeknipt en was er geen enkele aanwijzing meer
+     dat er verborgen evenementen zijn. */
+  grid-template-rows: repeat(6, minmax(var(--month-row-min), 1fr));
+  flex: 1 0 auto;
   /* Zonder hoogte van de ouder blijft het raster toch bruikbaar. */
   min-height: 26rem;
+}
+
+/* Staat er een dag opengeklapt, dan mag zijn weekrij met de inhoud meegroeien;
+   het raster scrollt dan in plaats van af te kappen. */
+.month-view__body--expanded {
+  grid-template-rows: repeat(6, minmax(var(--month-row-min), auto));
 }
 
 .month-view__week {
@@ -173,6 +193,23 @@
   z-index: 2;
 }
 
+/* Dezelfde reden voor de inhoud van de cel: de globale ring staat 2px búíten
+   het element en zou bij de bovenste/onderste chip of bij "+N meer" tegen de
+   klipgrens van de dagcel aanlopen. */
+.month-view__day .event-chip:focus-visible,
+.month-view__more:focus-visible {
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+/* Een opengeklapte dag toont al zijn evenementen en komt boven zijn buren. */
+.month-view__day--expanded {
+  z-index: 3;
+  box-shadow:
+    inset 0 0 0 1px var(--border-strong),
+    var(--shadow-md);
+}
+
 /* ----------------------------------------------------------- Dagnummer -- */
 
 .month-view__daytop {
@@ -199,6 +236,11 @@
   line-height: 1;
 }
 
+/* Dagen met inhoud blijven herkenbaar, ook wanneer de chips zijn weggeknipt. */
+.month-view__day--has-events .month-view__daynumber {
+  font-weight: 600;
+}
+
 /* Vandaag: een gevulde cirkel, niet slechts een andere tekstkleur.
    --accent-contrast haalt op --today 5.1:1 (licht) en 10.1:1 (donker). */
 .month-view__day--today .month-view__daynumber {
@@ -217,10 +259,23 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  /* Ruimte voor de 2px focusring van de bovenste en onderste chip, zonder dat
+     de chips zelf opschuiven. */
+  padding: 1px;
+  margin: -1px;
+}
+
+/* Opengeklapt toont de cel alles; de rij groeit mee (zie __body--expanded). */
+.month-view__day--expanded .month-view__events {
+  flex: 0 0 auto;
+  overflow: visible;
 }
 
 .month-view__more {
+  /* Nooit krimpen en altijd als laatste in de cel: de knop is de enige
+     aanwijzing dat er evenementen verborgen zijn. */
   flex: none;
+  order: 99;
   align-self: flex-start;
   max-width: 100%;
   overflow: hidden;
@@ -241,6 +296,26 @@
   background-color: var(--surface-hover);
   color: var(--text);
   text-decoration: underline;
+}
+
+/* ============================================================== Lege staat = */
+
+/* De teller in de kopbalk staat klein en rechtsboven; deze melding staat waar
+   de gebruiker kijkt. `role="status"` meldt hem ook aan hulpsoftware. */
+.month-view__empty {
+  position: absolute;
+  z-index: 5;
+  inset-block-start: 50%;
+  inset-inline: var(--space-6);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  text-align: center;
 }
 
 /* ================================================== Smal: geen weeknummers */
@@ -273,6 +348,10 @@
 /* ======================================================= Zeer smal: punten */
 
 @media (max-width: 30rem) {
+  .month-view {
+    --month-row-min: 3.75rem;
+  }
+
   .month-view__body {
     min-height: 20rem;
   }
@@ -310,9 +389,14 @@
     display: none;
   }
 
+  /* In de puntweergave is er geen ruimte voor de initialen; de categorie staat
+     dan (net als het hele evenement) in de toegankelijke naam van de chip. */
   .month-view .event-chip--compact .event-chip__dot {
     width: 100%;
+    min-width: 0;
     height: 100%;
+    padding: 0;
+    font-size: 0;
   }
 
   .month-view__more {

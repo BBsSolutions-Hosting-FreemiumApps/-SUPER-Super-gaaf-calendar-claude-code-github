@@ -13,6 +13,11 @@
  *   maand. Pijltjestoetsen verplaatsen de selectie (`onSelectDate`) én de
  *   focus; die focus wordt programmatisch gezet via een ref-map van
  *   `LocalDate` naar dagcel.
+ * - Het hele raster is precies één tabstop: ook de chips en de "+N meer"-knop
+ *   *binnen* een cel staan op `tabIndex=-1`. Ze zijn bereikbaar met Enter op
+ *   een gevulde dagcel ("enter cell" uit het ARIA-grid-patroon); Escape brengt
+ *   de focus terug naar de dagcel. De pijltjestoetsen blijven werken zolang de
+ *   focus ergens binnen een gridcel staat.
  * - Elke dagcel heeft een volledige naam ("zondag 20 september 2026,
  *   3 evenementen"), zodat ook de samengeknepen weergave op een smal scherm —
  *   waar alleen gekleurde punten overblijven — volledig voorleesbaar is.
@@ -23,7 +28,7 @@
  * het anker komen van buiten, er is geen interne dag-staat.
  */
 
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
 import type { Category, CategoryId, LocalDate, Occurrence } from '../types'
 import {
@@ -85,6 +90,11 @@ function moreButtonLabel(count: number, date: Date): string {
   return `Nog ${count} ${noun} op ${formatDayAndMonth(date)} tonen`
 }
 
+/** `'Minder evenementen op 20 september tonen'`. */
+function lessButtonLabel(date: Date): string {
+  return `Minder evenementen op ${formatDayAndMonth(date)} tonen`
+}
+
 /** Toegankelijke naam van een dagcel. */
 function dayCellLabel(date: Date, count: number): string {
   return `${formatDayLong(date)}, ${eventCountLabel(count)}`
@@ -127,6 +137,22 @@ export function MonthView({
 
   const selectedIso = toLocalDate(selectedDate)
 
+  /**
+   * Dag waarvan alle evenementen worden getoond na een klik op "+N meer".
+   * `MonthViewProps` kent geen callback om van weergave te wisselen, dus in
+   * plaats van naar de agenda te springen klapt de dagcel hier zelf open: de
+   * weekrij groeit mee en het raster scrollt, zodat de verborgen evenementen
+   * alsnog bereikbaar zijn — met de muis én met het toetsenbord.
+   */
+  const [expandedIso, setExpandedIso] = useState<LocalDate | null>(null)
+
+  // Een andere maand (of een lege selectie) klapt de opengeklapte dag dicht.
+  useEffect(() => {
+    setExpandedIso((current) =>
+      current !== null && days.some((day) => toLocalDate(day) === current) ? current : null,
+    )
+  }, [days])
+
   /** De enige dagcel met `tabIndex=0`. */
   const rovingIso = useMemo((): LocalDate => {
     if (days.some((day) => toLocalDate(day) === selectedIso)) return selectedIso
@@ -167,6 +193,17 @@ export function MonthView({
     cellRefs.current.get(iso)?.focus()
   })
 
+  // Het raster is één tabstop: de chips en de "+N meer"-knop binnen een cel
+  // horen niet in de tabvolgorde (ARIA grid). Ze hebben geen eigen tabIndex-prop
+  // (EventChipProps ligt vast in het bouwcontract), dus dat gebeurt na de render
+  // via de cel-refs. Bewust zonder dependency-array: elke render kan nieuwe
+  // knoppen opleveren.
+  useEffect(() => {
+    for (const cell of cellRefs.current.values()) {
+      for (const button of cell.querySelectorAll('button')) button.tabIndex = -1
+    }
+  })
+
   /** Focus de cel van `date`, nu of zodra die er staat. */
   const focusDate = useCallback((date: Date): void => {
     const iso = toLocalDate(date)
@@ -184,20 +221,41 @@ export function MonthView({
   const handleKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>): void => {
       const target = event.target
-      // Alleen een dagcel navigeert; toetsen binnen een chip of de
-      // "+N meer"-knop laten we met rust.
       if (!(target instanceof HTMLElement)) return
-      if (target.getAttribute('role') !== 'gridcell') return
       if (event.altKey || event.ctrlKey || event.metaKey) return
 
-      const iso = target.dataset['date']
+      // De focus kan op de dagcel staan of op een knop daarbinnen; in beide
+      // gevallen navigeren de pijltjes door het raster.
+      const cell = target.closest<HTMLElement>('[role="gridcell"]')
+      if (cell === null) return
+      const onCell = target === cell
+
+      const iso = cell.dataset['date']
       if (iso === undefined) return
       const current = parseLocal(iso)
       if (Number.isNaN(current.getTime())) return
 
-      if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
+      // Escape brengt de focus terug van de celinhoud naar de dagcel zelf en
+      // klapt een opengeklapte dag weer dicht.
+      if (event.key === 'Escape') {
+        if (onCell && expandedIso === null) return
         event.preventDefault()
-        onCreateAt(current)
+        setExpandedIso(null)
+        cell.focus()
+        return
+      }
+
+      if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
+        // Binnen een chip of knop doet de browser zelf het werk.
+        if (!onCell) return
+        event.preventDefault()
+
+        // Een dag met evenementen opent niet meteen het "nieuw"-formulier: de
+        // focus stapt eerst de cel in, zodat een tweede Enter een bestaand
+        // evenement opent. Een lege dag maakt wel direct een nieuw evenement.
+        const firstChip = cell.querySelector<HTMLElement>('.event-chip')
+        if (firstChip !== null) firstChip.focus()
+        else onCreateAt(current)
         return
       }
 
@@ -236,7 +294,7 @@ export function MonthView({
       onSelectDate(next)
       focusDate(next)
     },
-    [focusDate, onCreateAt, onSelectDate],
+    [expandedIso, focusDate, onCreateAt, onSelectDate],
   )
 
   /* -------------------------------------------------------------- muis -- */
@@ -280,6 +338,7 @@ export function MonthView({
       const date = parseLocal(iso)
       if (Number.isNaN(date.getTime())) return
       onSelectDate(date)
+      setExpandedIso((current) => (current === iso ? null : iso))
     },
     [onSelectDate],
   )
@@ -314,7 +373,10 @@ export function MonthView({
           </div>
         </div>
 
-        <div className="month-view__body" role="rowgroup">
+        <div
+          className={`month-view__body${expandedIso === null ? '' : ' month-view__body--expanded'}`}
+          role="rowgroup"
+        >
           {weeks.map((week) => {
             const firstDay = week[0]
             if (firstDay === undefined) return null
@@ -331,7 +393,10 @@ export function MonthView({
                 {week.map((day) => {
                   const iso = toLocalDate(day)
                   const dayOccurrences = grouped.get(iso) ?? []
-                  const visible = dayOccurrences.slice(0, MAX_CHIPS_PER_DAY)
+                  const expanded = iso === expandedIso
+                  const visible = expanded
+                    ? dayOccurrences
+                    : dayOccurrences.slice(0, MAX_CHIPS_PER_DAY)
                   const hidden = dayOccurrences.length - visible.length
                   const today = isToday(day)
                   const selected = iso === selectedIso
@@ -342,6 +407,7 @@ export function MonthView({
                     isWeekend(day) ? 'month-view__day--weekend' : '',
                     today ? 'month-view__day--today' : '',
                     selected ? 'month-view__day--selected' : '',
+                    expanded ? 'month-view__day--expanded' : '',
                     dayOccurrences.length === 0 ? '' : 'month-view__day--has-events',
                   ]
                     .filter((part) => part !== '')
@@ -377,19 +443,25 @@ export function MonthView({
                             onSelect={onOpenOccurrence}
                           />
                         ))}
-
-                        {hidden > 0 ? (
-                          <button
-                            type="button"
-                            className="month-view__more"
-                            data-date={iso}
-                            onClick={handleMoreClick}
-                            aria-label={moreButtonLabel(hidden, day)}
-                          >
-                            <span aria-hidden="true">{`+${hidden} meer`}</span>
-                          </button>
-                        ) : null}
                       </div>
+
+                      {/* Buiten .month-view__events, zodat de overloopklep zelf
+                          nooit wordt weggeknipt als de rij te laag wordt. */}
+                      {hidden > 0 || expanded ? (
+                        <button
+                          type="button"
+                          className="month-view__more"
+                          data-date={iso}
+                          tabIndex={-1}
+                          onClick={handleMoreClick}
+                          aria-expanded={expanded}
+                          aria-label={expanded ? lessButtonLabel(day) : moreButtonLabel(hidden, day)}
+                        >
+                          <span aria-hidden="true">
+                            {expanded ? 'Minder' : `+${hidden} meer`}
+                          </span>
+                        </button>
+                      ) : null}
                     </div>
                   )
                 })}
@@ -398,6 +470,14 @@ export function MonthView({
           })}
         </div>
       </div>
+
+      {/* Lege staat op de plek waar de gebruiker kijkt: de teller in de kopbalk
+          staat klein en ver weg. */}
+      {occurrences.length === 0 ? (
+        <p className="month-view__empty" role="status">
+          Geen evenementen gevonden in deze maand.
+        </p>
+      ) : null}
     </div>
   )
 }

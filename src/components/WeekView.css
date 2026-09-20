@@ -22,6 +22,8 @@
  */
 
 .week-view {
+  position: relative;
+
   --hour-height: 48px;
   --week-head-height: 3.5rem;
   --week-gutter: 3.75rem;
@@ -313,6 +315,28 @@
   }
 }
 
+/* Het klikvlak beslaat het hele etmaal (24 x --hour-height, ruim 1100px). De
+   globale focusring wordt rondom die hele rechthoek getekend en valt dus buiten
+   de zichtbare scrollpositie. Een ring *binnen* het element plus een vlakvulling
+   maakt de gefocuste kolom herkenbaar, ongeacht hoe ver er gescrold is
+   (WCAG 2.4.7 en 2.4.11). */
+.week-view__day-canvas:focus-visible {
+  outline: none;
+  background-color: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+}
+
+@supports (background: color-mix(in srgb, red 50%, transparent)) {
+  .week-view__day-canvas:focus-visible {
+    background-color: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+}
+
+/* Een blok krimpt nooit tot een onzichtbare maar wel klikbare sliver. */
+.week-view__day .event-chip--block {
+  min-width: 18px;
+}
+
 /* Het aangewezen of gefocuste blok komt boven zijn buren te liggen. */
 .week-view__day .event-chip--block:hover,
 .week-view__day .event-chip--block:focus-visible {
@@ -374,4 +398,24 @@
     padding-right: var(--space-1);
     padding-left: var(--space-1);
   }
+}
+
+/* ============================================================== Lege staat = */
+
+/* Dezelfde opzet als .month-view__empty: een melding op de plek waar de
+   gebruiker kijkt, in plaats van alleen de kleine teller in de kopbalk. */
+.week-view__empty {
+  position: absolute;
+  z-index: 5;
+  inset-block-start: 45%;
+  inset-inline: var(--space-6);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  text-align: center;
 }

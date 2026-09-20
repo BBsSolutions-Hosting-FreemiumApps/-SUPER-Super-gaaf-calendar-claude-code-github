@@ -12,6 +12,10 @@
  * Contrast (WCAG 2.1, berekend op de exacte hexwaarden hieronder):
  *   licht   --text/--bg 16.91:1 · --text-muted/--bg 5.82:1 · --accent-contrast/--accent 6.25:1
  *   donker  --text/--bg 15.84:1 · --text-muted/--bg 8.38:1 · --accent-contrast/--accent 6.90:1
+ *   --text-subtle draagt echte tekst (zoekplaceholder, weeknummers, dagen buiten
+ *   de maand) en haalt daarom overal >= 4.5:1 (WCAG 1.4.3):
+ *     licht  #626a78 op --bg 5.09:1 · op --surface 5.45:1 · op --bg-sunken 4.65:1
+ *     donker #818b9a op --bg 5.44:1 · op --surface 5.06:1 · op --bg-sunken 5.68:1
  *   --border-strong haalt in beide thema's >= 3:1 tegen --bg en --surface, zodat
  *   randen van formuliervelden en knoppen aan WCAG 1.4.11 voldoen.
  */
@@ -60,7 +64,9 @@
 
   --text: #12161d;
   --text-muted: #586172;
-  --text-subtle: #767f8f;
+  /* Donker genoeg voor 4.5:1 op --bg-sunken, de lichtste ondergrond waarop
+     dit token tekst draagt (weeknummerkolom). */
+  --text-subtle: #626a78;
 
   /* Indigo accent. */
   --accent: #4a4fd4;

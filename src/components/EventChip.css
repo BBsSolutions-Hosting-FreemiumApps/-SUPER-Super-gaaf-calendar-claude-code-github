@@ -10,6 +10,9 @@
 
 .event-chip {
   --chip-accent: var(--chip-color, var(--border-strong));
+  /* De vulkleur wijkt alleen af van --chip-color wanneer die te bleek is om er
+     leesbare tekst op te zetten; EventChip stelt hem dan bij (WCAG 1.4.3). */
+  --chip-fill: var(--chip-fill-color, var(--chip-accent));
   --chip-on: var(--chip-on-color, var(--text));
 
   display: flex;
@@ -61,12 +64,46 @@
   text-overflow: ellipsis;
 }
 
+/* De punt draagt de categoriekleur én — in het maandraster — de initialen van
+   de categorie, zodat kleur nooit de enige drager van betekenis is. */
 .event-chip__dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
   width: 0.5rem;
   height: 0.5rem;
   border-radius: var(--radius-full);
-  background-color: var(--chip-accent);
+  background-color: var(--chip-fill);
+}
+
+.event-chip--compact .event-chip__dot {
+  width: auto;
+  min-width: 1.0625rem;
+  height: 0.9375rem;
+  padding: 0 0.1875rem;
+  border-radius: var(--radius-full);
+  color: var(--chip-on);
+  font-size: 0.5625rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+/* Een chip zonder categorie heeft geen initialen; dan blijft het een punt. */
+.event-chip--compact .event-chip__dot:empty {
+  width: 0.5rem;
+  min-width: 0;
+  height: 0.5rem;
+  padding: 0;
+}
+
+/* Op een gevulde chip staat de punt op de categoriekleur zelf: daar wordt hij
+   een omlijnd plaatje in de tekstkleur, zodat hij niet wegvalt. */
+.event-chip--compact.event-chip--filled .event-chip__dot {
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1px currentColor;
+  color: inherit;
 }
 
 .event-chip__repeat {
@@ -189,7 +226,7 @@
 .event-chip--filled {
   border-color: var(--chip-accent);
   background-color: var(--bg-sunken);
-  background-color: var(--chip-accent);
+  background-color: var(--chip-fill);
   color: var(--chip-on);
 }
 
@@ -199,14 +236,15 @@
   color: inherit;
 }
 
-.event-chip--filled .event-chip__dot {
+.event-chip--row.event-chip--filled .event-chip__dot,
+.event-chip--block.event-chip--filled .event-chip__dot {
   background-color: currentColor;
 }
 
 .event-chip--compact.event-chip--filled:hover,
 .event-chip--block.event-chip--filled:hover,
 .event-chip--row.event-chip--filled:hover {
-  background-color: var(--chip-accent);
+  background-color: var(--chip-fill);
   filter: brightness(0.93);
 }
 

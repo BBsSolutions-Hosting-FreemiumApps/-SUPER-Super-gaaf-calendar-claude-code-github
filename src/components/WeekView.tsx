@@ -27,6 +27,7 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
 import type { Category, CategoryId, LocalDate, Occurrence } from '../types'
 import {
   WEEKDAY_LABELS_SHORT,
+  addDays,
   addMinutes,
   formatDayLong,
   formatDayShort,
@@ -73,8 +74,17 @@ const KEYBOARD_CREATE_HOUR = 9
 
 const MINUTES_PER_HOUR = 60
 const MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR
-const MS_PER_HOUR = 60 * 60 * 1000
-const MS_PER_DAY = 24 * MS_PER_HOUR
+
+/**
+ * Hoeveel blokken er naast elkaar passen voordat ze onleesbaar smal worden.
+ * Een dagkolom is minimaal `--week-col-min` (90px) breed; bij meer dan vier
+ * kolommen blijft er per blok minder dan 20px over. Alles daarboven wordt
+ * getrapt over de laatste kolom gelegd in plaats van verder te versmallen.
+ */
+const MAX_COLUMNS = 4
+
+/** Horizontale verspringing (px) per weggevouwen kolom. */
+const STACK_OFFSET = 6
 
 /** De nu-lijn schuift elke minuut op. */
 const NOW_TICK_MS = 60_000
@@ -296,6 +306,14 @@ export function WeekView({
           </div>
         </div>
       </div>
+
+      {/* Lege staat waar de gebruiker kijkt; de teller in de kopbalk staat
+          klein en rechtsboven. */}
+      {occurrences.length === 0 ? (
+        <p className="week-view__empty" role="status">
+          Geen evenementen gevonden in deze week.
+        </p>
+      ) : null}
     </section>
   )
 }
@@ -357,30 +375,57 @@ function blockStyle(
   column: number,
   columns: number,
 ): CSSProperties {
-  const dayStart = startOfDay(day).getTime()
-  const dayEnd = dayStart + MS_PER_DAY
+  const dayStart = startOfDay(day)
+  // Het einde van de dag komt uit de kalender, niet uit een vaste 24-uurs
+  // constante: op de dag van de herfstovergang duurt de dag 25 uur en zou
+  // `dayStart + 24u` op 23:00 lokale tijd uitkomen, waardoor een afspraak van
+  // 23:00 volledig platgedrukt werd.
+  const dayEnd = startOfDay(addDays(day, 1))
 
-  const rawStart = occurrence.start.getTime()
-  const rawEnd = occurrence.end.getTime()
-  const start = Number.isFinite(rawStart) ? clamp(rawStart, dayStart, dayEnd) : dayStart
-  const end = Number.isFinite(rawEnd) ? clamp(rawEnd, start, dayEnd) : start
+  const startMinutes = minutesIntoDay(occurrence.start, dayStart, dayEnd)
+  const endMinutes = Math.max(minutesIntoDay(occurrence.end, dayStart, dayEnd), startMinutes)
 
-  const height = Math.max(((end - start) / MS_PER_HOUR) * hourHeight, MIN_BLOCK_HEIGHT)
-  const top = clamp(((start - dayStart) / MS_PER_HOUR) * hourHeight, 0, Math.max(gridHeight - height, 0))
+  const height = Math.max(((endMinutes - startMinutes) / MINUTES_PER_HOUR) * hourHeight, MIN_BLOCK_HEIGHT)
+  const top = clamp(
+    (startMinutes / MINUTES_PER_HOUR) * hourHeight,
+    0,
+    Math.max(gridHeight - height, 0),
+  )
 
-  const safeColumns = columns > 0 ? columns : 1
-  const safeColumn = clamp(column, 0, safeColumns - 1)
+  // Meer dan MAX_COLUMNS overlappende afspraken zouden elk blok tot een
+  // onzichtbare sliver knijpen (en het toch klikbaar houden). De extra blokken
+  // delen daarom de laatste kolom en verspringen per stuk een paar pixels.
+  const rawColumns = columns > 0 ? columns : 1
+  const safeColumns = Math.min(rawColumns, MAX_COLUMNS)
+  const rawColumn = clamp(column, 0, rawColumns - 1)
+  const safeColumn = Math.min(rawColumn, safeColumns - 1)
+  const stacked = rawColumn - safeColumn
+
   const left = percentage((safeColumn / safeColumns) * 100)
   const width = percentage((1 / safeColumns) * 100)
+  const inset = BLOCK_INSET + stacked * STACK_OFFSET
 
   return {
     position: 'absolute',
     top: `${round(top)}px`,
     height: `${round(height)}px`,
-    left: `calc(${left}% + ${BLOCK_INSET}px)`,
-    width: `calc(${width}% - ${BLOCK_INSET * 2}px)`,
-    zIndex: 1,
+    left: `calc(${left}% + ${inset}px)`,
+    width: `calc(${width}% - ${inset + BLOCK_INSET}px)`,
+    zIndex: 1 + rawColumn,
   }
+}
+
+/**
+ * Minuten sinds middernacht binnen deze kalenderdag, geklemd op `[0, 1440]`.
+ * Er wordt met de wandklok gerekend (`getHours`/`getMinutes`) in plaats van met
+ * milliseconden, zodat de blokken op een 23- of 25-uursdag precies onder de
+ * uurlabels in de goot blijven staan.
+ */
+function minutesIntoDay(moment: Date, dayStart: Date, dayEnd: Date): number {
+  const time = moment.getTime()
+  if (!Number.isFinite(time) || time <= dayStart.getTime()) return 0
+  if (time >= dayEnd.getTime()) return MINUTES_PER_DAY
+  return moment.getHours() * MINUTES_PER_HOUR + moment.getMinutes() + moment.getSeconds() / 60
 }
 
 /**

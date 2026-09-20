@@ -320,10 +320,14 @@ export function AgendaView({
                 <li className={dayClassName} key={date}>
                   <div
                     className="agenda-view__day-head"
-                    aria-current={current || selected ? 'date' : undefined}
+                    // aria-current="date" markeert precies één dag: vandaag.
+                    // De gekozen dag krijgt een eigen, voorleesbare aanduiding,
+                    // zodat er nooit twee koppen "huidige datum" melden.
+                    aria-current={current ? 'date' : undefined}
                   >
                     <h3 className="agenda-view__day-heading">
                       <span className="agenda-view__day-date">{dayLabel}</span>
+                      {selected && !current ? <span className="sr-only">, gekozen dag</span> : null}
                       {relative === null ? null : (
                         <span
                           className={

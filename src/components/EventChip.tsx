@@ -29,6 +29,18 @@ const UNTITLED = '(naamloos)'
 const ON_COLOR_LIGHT = '#ffffff'
 const ON_COLOR_DARK = '#15181f'
 
+/** WCAG 1.4.3 voor gewone tekst: de chiptekst staat op --text-xs (12px). */
+const MIN_TEXT_CONTRAST = 4.5
+
+/** Stapgrootte waarmee een te bleke categoriekleur wordt bijgesteld. */
+const ADJUST_STEP = 0.08
+
+/** Bovengrens op het aantal bijstelstappen; 24 stappen halen altijd zwart/wit. */
+const MAX_ADJUST_STEPS = 24
+
+/** Hoeveel letters van de categorienaam er in de punt van een compacte chip passen. */
+const INITIALS_LENGTH = 2
+
 type Rgb = readonly [number, number, number]
 
 /** `#abc`, `#aabbcc` en de 4-/8-cijferige varianten met alfa. */
@@ -84,19 +96,93 @@ function contrastRatio(a: number, b: number): number {
   return (lighter + 0.05) / (darker + 0.05)
 }
 
+/** Schuift een kleur `ADJUST_STEP` richting zwart. */
+function darken(rgb: Rgb): Rgb {
+  return [
+    Math.max(0, Math.round(rgb[0] * (1 - ADJUST_STEP))),
+    Math.max(0, Math.round(rgb[1] * (1 - ADJUST_STEP))),
+    Math.max(0, Math.round(rgb[2] * (1 - ADJUST_STEP))),
+  ]
+}
+
+/** Schuift een kleur `ADJUST_STEP` richting wit. */
+function lighten(rgb: Rgb): Rgb {
+  return [
+    Math.min(255, Math.round(rgb[0] + (255 - rgb[0]) * ADJUST_STEP)),
+    Math.min(255, Math.round(rgb[1] + (255 - rgb[1]) * ADJUST_STEP)),
+    Math.min(255, Math.round(rgb[2] + (255 - rgb[2]) * ADJUST_STEP)),
+  ]
+}
+
+/** Vulkleur plus de tekstkleur die daarop gegarandeerd 4.5:1 haalt. */
+interface ChipColors {
+  /** De (eventueel bijgestelde) kleur waarop tekst komt te staan. */
+  fill: string
+  /** Wit of bijna-zwart, afhankelijk van welke het beste contrast haalt. */
+  on: string
+}
+
 /**
- * Leesbare tekstkleur op een door de gebruiker gekozen categoriekleur: wit of
- * bijna-zwart, afhankelijk van welke van de twee het hoogste contrast haalt.
+ * Leesbare combinatie van vul- en tekstkleur voor een gevulde chip.
+ *
+ * Eerst wordt de beste van de twee kandidaat-tekstkleuren gekozen (wit of
+ * bijna-zwart). Haalt die op de categoriekleur zelf geen 4.5:1 — wat bij een
+ * middentint zoals violet of een zelfgekozen middengrijs gebeurt — dan wordt de
+ * *vulkleur* stap voor stap donkerder (bij witte tekst) of lichter (bij donkere
+ * tekst) tot de verhouding wel gehaald wordt. Zo levert ook een door de
+ * gebruiker gekozen kleur nooit onleesbare tekst op; de rand en de linkerbalk
+ * van de chip blijven de onaangetaste categoriekleur tonen.
  */
-function readableTextColor(background: Rgb): string {
-  const backgroundLuminance = relativeLuminance(background)
+function chipColors(background: Rgb): ChipColors {
   const onLight = parseHexColor(ON_COLOR_LIGHT)
   const onDark = parseHexColor(ON_COLOR_DARK)
-  if (onLight === null || onDark === null) return ON_COLOR_LIGHT
+  if (onLight === null || onDark === null) {
+    return { fill: toHex(background), on: ON_COLOR_LIGHT }
+  }
 
+  const backgroundLuminance = relativeLuminance(background)
   const lightRatio = contrastRatio(backgroundLuminance, relativeLuminance(onLight))
   const darkRatio = contrastRatio(backgroundLuminance, relativeLuminance(onDark))
-  return darkRatio > lightRatio ? ON_COLOR_DARK : ON_COLOR_LIGHT
+  const useDarkText = darkRatio > lightRatio
+
+  const text = useDarkText ? onDark : onLight
+  const textLuminance = relativeLuminance(text)
+
+  let fill = background
+  let steps = 0
+  while (
+    contrastRatio(relativeLuminance(fill), textLuminance) < MIN_TEXT_CONTRAST &&
+    steps < MAX_ADJUST_STEPS
+  ) {
+    fill = useDarkText ? lighten(fill) : darken(fill)
+    steps += 1
+  }
+
+  return { fill: toHex(fill), on: useDarkText ? ON_COLOR_DARK : ON_COLOR_LIGHT }
+}
+
+/**
+ * Korte tekstvorm van de categorienaam voor in de punt van een compacte chip.
+ * Zo draagt niet alleen de kleur de categorie — in het maandraster is de naam
+ * anders uitsluitend in de toegankelijke naam te vinden, wat een ziende
+ * gebruiker met kleurenblindheid niets biedt (WCAG 1.4.1).
+ */
+function categoryInitials(name: string): string {
+  const words = name
+    .trim()
+    .split(/[\s-]+/u)
+    .filter((word) => word.length > 0)
+
+  if (words.length === 0) return ''
+  if (words.length === 1) {
+    return (words[0] ?? '').slice(0, INITIALS_LENGTH).toUpperCase()
+  }
+
+  return words
+    .slice(0, INITIALS_LENGTH)
+    .map((word) => word.charAt(0))
+    .join('')
+    .toUpperCase()
 }
 
 /** Weekdag + dagnummer + maand, bv. `maandag 21 september`. */
@@ -175,6 +261,7 @@ function isDenseBlock(style: CSSProperties | undefined): boolean {
 /** CSS-variabelen die de chip inkleurt met de categoriekleur. */
 interface ChipStyle extends CSSProperties {
   '--chip-color'?: string
+  '--chip-fill-color'?: string
   '--chip-on-color'?: string
 }
 
@@ -207,13 +294,18 @@ export function EventChip({
   const rgb = category === undefined ? null : parseHexColor(category.color)
 
   const label = buildLabel(occurrence, title, categoryName)
+  // De initialen maken de categorie ook zonder kleurwaarneming zichtbaar; de
+  // volledige naam staat al in `label`, dus de punt blijft aria-hidden.
+  const initials = categoryName === null ? '' : categoryInitials(categoryName)
   const filled = occurrence.allDay
   const dense = variant === 'block' && isDenseBlock(style)
 
   const chipStyle: ChipStyle = {}
   if (rgb !== null) {
+    const colors = chipColors(rgb)
     chipStyle['--chip-color'] = toHex(rgb)
-    chipStyle['--chip-on-color'] = readableTextColor(rgb)
+    chipStyle['--chip-fill-color'] = colors.fill
+    chipStyle['--chip-on-color'] = colors.on
   }
   Object.assign(chipStyle, style)
 
@@ -292,7 +384,9 @@ export function EventChip({
 
       {variant === 'compact' ? (
         <>
-          {filled ? null : <span className="event-chip__dot" aria-hidden="true" />}
+          <span className="event-chip__dot" aria-hidden="true">
+            {initials}
+          </span>
           {occurrence.allDay ? null : <span className="event-chip__time">{timeText}</span>}
           <span className="event-chip__title">{title}</span>
         </>
